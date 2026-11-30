@@ -36,11 +36,18 @@ exports.addSample = async (req, res) => {
       companyOverHead,
       indirectExpense,
       stitching,
+      thread,
       printing,
       others,
       unitRate,
       unitB2BRate,
       unitD2CRate,
+      totalRate,
+      totalB2BRate,
+      totalD2CRate,
+      materialCost,
+      overheadAmount,
+      subtotalBeforeProfit,
     } = parsed;
     const sampleNo = await generateNextSampleNo();
 
@@ -103,11 +110,18 @@ exports.addSample = async (req, res) => {
         companyOverHead,
         indirectExpense,
         stitching,
+        thread,
         printing,
         others,
         unitRate,
         unitB2BRate,
         unitD2CRate,
+        totalRate,
+        totalB2BRate,
+        totalD2CRate,
+        materialCost,
+        overheadAmount,
+        subtotalBeforeProfit,
         rm: productDetails
           .filter((d) => d.type === "RawMaterial")
           .map((d) => ({
@@ -182,11 +196,18 @@ exports.addSample = async (req, res) => {
       companyOverHead,
       indirectExpense,
       stitching,
+      thread,
       printing,
       others,
       unitRate,
       unitB2BRate,
       unitD2CRate,
+      totalRate,
+      totalB2BRate,
+      totalD2CRate,
+      materialCost,
+      overheadAmount,
+      subtotalBeforeProfit,
       productDetails: resolvedProductDetails,
       consumptionTable: consumptionTable,
       file: attachments,
@@ -411,11 +432,18 @@ exports.updateSampleWithFiles = async (req, res) => {
       companyOverHead,
       indirectExpense,
       stitching,
+      thread,
       printing,
       others,
       unitRate,
       unitB2BRate,
       unitD2CRate,
+      totalRate,
+      totalB2BRate,
+      totalD2CRate,
+      materialCost,
+      overheadAmount,
+      subtotalBeforeProfit,
       productDetails = [],
       consumptionTable = [],
       deletedFiles = [],
@@ -500,11 +528,18 @@ exports.updateSampleWithFiles = async (req, res) => {
     sample.companyOverHead = companyOverHead;
     sample.indirectExpense = indirectExpense;
     sample.stitching = stitching;
+    sample.thread = thread;
     sample.printing = printing;
     sample.others = others;
     sample.unitRate = unitRate;
     sample.unitB2BRate = unitB2BRate;
     sample.unitD2CRate = unitD2CRate;
+    sample.totalRate = totalRate;
+    sample.totalB2BRate = totalB2BRate;
+    sample.totalD2CRate = totalD2CRate;
+    sample.materialCost = materialCost;
+    sample.overheadAmount = overheadAmount;
+    sample.subtotalBeforeProfit = subtotalBeforeProfit;
 
     await sample.save();
 
@@ -521,12 +556,19 @@ exports.updateSampleWithFiles = async (req, res) => {
       fg.qty = sample.qty;
 
       fg.stitching = sample.stitching;
+      fg.thread = sample.thread;
       fg.printing = sample.printing;
       fg.others = sample.others;
 
       fg.unitRate = sample.unitRate;
       fg.unitB2BRate = sample.unitB2BRate;
       fg.unitD2CRate = sample.unitD2CRate;
+      fg.totalRate = sample.totalRate;
+      fg.totalB2BRate = sample.totalB2BRate;
+      fg.totalD2CRate = sample.totalD2CRate;
+      fg.materialCost = sample.materialCost;
+      fg.overheadAmount = sample.overheadAmount;
+      fg.subtotalBeforeProfit = sample.subtotalBeforeProfit;
 
       fg.B2B = sample.B2B;
       fg.D2C = sample.D2C;
@@ -701,11 +743,18 @@ exports.getAllSamples = async (req, res) => {
                 companyOverHead: 1,
                 indirectExpense: 1,
                 stitching: 1,
+                thread: 1,
                 printing: 1,
                 others: 1,
                 unitRate: 1,
                 unitB2BRate: 1,
                 unitD2CRate: 1,
+                totalRate: 1,
+                totalB2BRate: 1,
+                totalD2CRate: 1,
+                materialCost: 1,
+                overheadAmount: 1,
+                subtotalBeforeProfit: 1,
 
                 productDetails: 1,
                 consumptionTable: 1,
@@ -898,11 +947,18 @@ exports.getAllDeletedSamples = async (req, res) => {
                 companyOverHead: 1,
                 indirectExpense: 1,
                 stitching: 1,
+                thread: 1,
                 printing: 1,
                 others: 1,
                 unitRate: 1,
                 unitB2BRate: 1,
                 unitD2CRate: 1,
+                totalRate: 1,
+                totalB2BRate: 1,
+                totalD2CRate: 1,
+                materialCost: 1,
+                overheadAmount: 1,
+                subtotalBeforeProfit: 1,
 
                 productDetails: 1,
                 consumptionTable: 1,

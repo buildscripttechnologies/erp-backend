@@ -55,6 +55,10 @@ const somSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    thread: {
+      type: Number,
+      default: 0,
+    },
     printing: {
       type: Number,
       default: 0,
@@ -89,6 +93,9 @@ const somSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    materialCost: { type: Number, default: 0 },
+    overheadAmount: { type: Number, default: 0 },
+    subtotalBeforeProfit: { type: Number, default: 0 },
 
     // Percentages
     B2B: {
