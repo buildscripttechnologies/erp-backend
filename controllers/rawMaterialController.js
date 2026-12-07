@@ -358,6 +358,16 @@ exports.getAllRawMaterials = async (req, res) => {
         nonWovenGsm: rm.nonWovenGsm,
         nonWovenLengthMtr: rm.nonWovenLengthMtr,
         nonWovenTotalWeightKg: rm.nonWovenTotalWeightKg,
+        calculationProfile: rm.calculationProfile,
+        rollWidthInch: rm.rollWidthInch,
+        rollLengthMtr: rm.rollLengthMtr,
+        thicknessMm: rm.thicknessMm,
+        foldFactor: rm.foldFactor,
+        weightFactor: rm.weightFactor,
+        rollWeightKg: rm.rollWeightKg,
+        quality: rm.quality,
+        packSizePcs: rm.packSizePcs,
+        consumptionUOM: rm.consumptionUOM,
         sqInchRate: rm.sqInchRate,
         baseRate: rm.baseRate,
         rate: rm.rate,
@@ -1077,6 +1087,16 @@ exports.getAllDeletedRawMaterials = async (req, res) => {
       pkgQty: rm.pkgQty,
       moq: rm.moq,
       panno: rm.panno,
+      calculationProfile: rm.calculationProfile,
+      rollWidthInch: rm.rollWidthInch,
+      rollLengthMtr: rm.rollLengthMtr,
+      thicknessMm: rm.thicknessMm,
+      foldFactor: rm.foldFactor,
+      weightFactor: rm.weightFactor,
+      rollWeightKg: rm.rollWeightKg,
+      quality: rm.quality,
+      packSizePcs: rm.packSizePcs,
+      consumptionUOM: rm.consumptionUOM,
       sqInchRate: rm.sqInchRate,
       baseRate: rm.baseRate,
       rate: rm.rate,
@@ -1162,13 +1182,15 @@ const isNonWovenCategory = (category = "") =>
   category.trim().toLowerCase().replace(/[-_]/g, " ").includes("non woven");
 const applyPvcWeight = (rawMaterial) => {
   if (isPvcCategory(rawMaterial.itemCategory)) {
-    const rollSize = Number(rawMaterial.pvcRollSizeInch);
-    const rollWidth = Number(rawMaterial.pvcRollWidthMm);
-    const length = Number(rawMaterial.pvcLengthMtr);
-    rawMaterial.pvcTotalWeightKg = [rollSize, rollWidth, length].every(
+    const rollSize = Number(rawMaterial.rollWidthInch || rawMaterial.pvcRollSizeInch);
+    const rollWidth = Number(rawMaterial.thicknessMm || rawMaterial.pvcRollWidthMm);
+    const length = Number(rawMaterial.rollLengthMtr || rawMaterial.pvcLengthMtr);
+    const foldFactor = Number(rawMaterial.foldFactor ?? 0.5);
+    const weightFactor = Number(rawMaterial.weightFactor ?? PVC_WEIGHT_FACTOR);
+    rawMaterial.pvcTotalWeightKg = [rollSize, rollWidth, length, foldFactor, weightFactor].every(
       (value) => Number.isFinite(value) && value > 0
     )
-      ? Number((rollSize * rollWidth * length * PVC_WEIGHT_FACTOR).toFixed(3))
+      ? Number((rollSize * rollWidth * length * foldFactor * weightFactor).toFixed(3))
       : 0;
   } else {
     rawMaterial.pvcTotalWeightKg = 0;

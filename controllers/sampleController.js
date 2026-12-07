@@ -3,6 +3,18 @@ const FG = require("../models/FG");
 const RawMaterial = require("../models/RawMaterial");
 const Sample = require("../models/Sample");
 const Settings = require("../models/Settings");
+const { buildConsumptionTable } = require("../utils/materialCalculation");
+
+const attachConsumptionAudit = (productDetails = [], consumptionTable = [], userId) => {
+  const now = new Date();
+  const details = productDetails.map((item) => item.consumptionOverride !== null && item.consumptionOverride !== undefined && item.consumptionOverride !== ""
+    ? { ...item, consumptionOverrideBy: userId, consumptionOverrideAt: now }
+    : item);
+  const table = consumptionTable.map((item) => item.isOverridden
+    ? { ...item, overrideBy: userId, overrideAt: now }
+    : item);
+  return { details, table };
+};
 
 const {
   generateNextSampleNo,
@@ -125,6 +137,7 @@ exports.addSample = async (req, res) => {
         rm: productDetails
           .filter((d) => d.type === "RawMaterial")
           .map((d) => ({
+            ...d,
             rmid: d.itemId,
             qty: d.qty,
             height: d.height,
@@ -144,6 +157,7 @@ exports.addSample = async (req, res) => {
         sfg: productDetails
           .filter((d) => d.type === "SFG")
           .map((d) => ({
+            ...d,
             sfgid: d.itemId,
             qty: d.qty,
             height: d.height,
@@ -165,7 +179,9 @@ exports.addSample = async (req, res) => {
     }
 
     // Step 5: Normalize productDetails types for Sample schema
-    const resolvedProductDetails = productDetails.map((d) => ({
+    const serverConsumptionTable = buildConsumptionTable(productDetails, req.user?._id);
+    const audited = attachConsumptionAudit(productDetails, serverConsumptionTable, req.user?._id);
+    const resolvedProductDetails = audited.details.map((d) => ({
       ...d,
       type: d.type === "RM" ? "RawMaterial" : d.type, // normalize if needed
     }));
@@ -209,7 +225,7 @@ exports.addSample = async (req, res) => {
       overheadAmount,
       subtotalBeforeProfit,
       productDetails: resolvedProductDetails,
-      consumptionTable: consumptionTable,
+      consumptionTable: audited.table,
       file: attachments,
       printingFile: printingAttachments,
       createdBy: req.user?._id,
@@ -511,8 +527,10 @@ exports.updateSampleWithFiles = async (req, res) => {
     sample.gst = gst;
     sample.hsnOrSac = hsnOrSac;
     sample.product = { pId: fg?._id || null, name: productName };
-    sample.productDetails = productDetails;
-    sample.consumptionTable = consumptionTable;
+    const serverConsumptionTable = buildConsumptionTable(productDetails, req.user?._id);
+    const audited = attachConsumptionAudit(productDetails, serverConsumptionTable, req.user?._id);
+    sample.productDetails = audited.details;
+    sample.consumptionTable = audited.table;
     sample.date = date;
     sample.height = height;
     sample.width = width;

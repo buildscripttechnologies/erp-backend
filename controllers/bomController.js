@@ -2,6 +2,7 @@ const BOM = require("../models/BOM");
 const Customer = require("../models/Customer");
 const FG = require("../models/FG");
 const MI = require("../models/MI");
+const { buildConsumptionTable } = require("../utils/materialCalculation");
 const {
   generateBulkFgSkuCodes,
   generateBulkCustomerCodes,
@@ -11,6 +12,17 @@ const {
 
 let bomCounter = 0;
 let sampleCounter = 0;
+
+const attachConsumptionAudit = (productDetails = [], consumptionTable = [], userId) => {
+  const now = new Date();
+  const details = productDetails.map((item) => item.consumptionOverride !== null && item.consumptionOverride !== undefined && item.consumptionOverride !== ""
+    ? { ...item, consumptionOverrideBy: userId, consumptionOverrideAt: now }
+    : item);
+  const table = consumptionTable.map((item) => item.isOverridden
+    ? { ...item, overrideBy: userId, overrideAt: now }
+    : item);
+  return { details, table };
+};
 
 // ✅ ADD BOM
 exports.addBom = async (req, res) => {
@@ -147,7 +159,9 @@ exports.addBom = async (req, res) => {
     // }
 
     // Step 5: Normalize productDetails types for Sample schema
-    const resolvedProductDetails = productDetails.map((d) => ({
+    const serverConsumptionTable = buildConsumptionTable(productDetails, req.user?._id);
+    const audited = attachConsumptionAudit(productDetails, serverConsumptionTable, req.user?._id);
+    const resolvedProductDetails = audited.details.map((d) => ({
       ...d,
       type: d.type === "RM" ? "RawMaterial" : d.type, // normalize if needed
     }));
@@ -192,7 +206,7 @@ exports.addBom = async (req, res) => {
       manualRate,
       totalManualRate,
       productDetails: resolvedProductDetails,
-      consumptionTable: consumptionTable,
+      consumptionTable: audited.table,
       file: attachments,
       printingFile: printingAttachments,
       createdBy: req.user?._id,
@@ -282,7 +296,9 @@ exports.updateBom = async (req, res) => {
       })) || [];
 
     // Step 3: Normalize productDetails
-    const resolvedProductDetails = productDetails.map((d) => ({
+    const serverConsumptionTable = buildConsumptionTable(productDetails, req.user?._id);
+    const audited = attachConsumptionAudit(productDetails, serverConsumptionTable, req.user?._id);
+    const resolvedProductDetails = audited.details.map((d) => ({
       ...d,
       type: d.type === "RM" ? "RawMaterial" : d.type,
     }));
@@ -356,7 +372,7 @@ exports.updateBom = async (req, res) => {
         overheadAmount,
         subtotalBeforeProfit,
         productDetails: resolvedProductDetails,
-        consumptionTable: consumptionTable,
+        consumptionTable: audited.table,
         file: updatedFiles,
         printingFile: updatedPrintingFiles,
         updatedBy: req.user?._id,

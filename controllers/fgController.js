@@ -4,6 +4,11 @@ const { resolveUOM, resolveLocation } = require("../utils/resolve");
 
 const fs = require("fs");
 
+const attachOverrideAudit = (rows = [], userId) => rows.map((row) => {
+  const hasOverride = row.consumptionOverride !== "" && row.consumptionOverride !== null && row.consumptionOverride !== undefined;
+  return hasOverride ? { ...row, consumptionOverrideBy: userId, consumptionOverrideAt: new Date() } : row;
+});
+
 // start implementing populate location logic, in all controller
 
 exports.getAllFGs = async (req, res) => {
@@ -714,6 +719,8 @@ exports.addMultipleFGs = async (req, res) => {
 
         return {
           ...fg,
+          rm: attachOverrideAudit(fg.rm, req.user._id),
+          sfg: attachOverrideAudit(fg.sfg, req.user._id),
           // skuCode: skuCodes[index],
           createdBy: req.user._id,
           UOM: uom,
@@ -865,6 +872,8 @@ exports.updateFGWithFiles = async (req, res) => {
     updateFields.UOM = resolvedUOM;
     updateFields.location = location;
     updateFields.createdBy = req.user._id;
+    updateFields.rm = attachOverrideAudit(updateFields.rm, req.user._id);
+    updateFields.sfg = attachOverrideAudit(updateFields.sfg, req.user._id);
     Object.assign(fg, updateFields);
     await fg.save();
 

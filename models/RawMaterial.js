@@ -117,6 +117,16 @@ const rawMaterialSchema = new mongoose.Schema(
       type: Number,
       default: 1, // Example: 1 box = 10 kg
     },
+    calculationProfile: { type: String, enum: ["auto", "fabric", "zipper", "slider", "tubing", "niwar", "cord", "direct"], default: "auto" },
+    rollWidthInch: { type: Number, default: 0, min: 0 },
+    rollLengthMtr: { type: Number, default: 0, min: 0 },
+    thicknessMm: { type: Number, default: 0, min: 0 },
+    foldFactor: { type: Number, default: 0.5, min: 0 },
+    weightFactor: { type: Number, default: 0.00068, min: 0 },
+    rollWeightKg: { type: Number, default: 0, min: 0 },
+    quality: { type: String, default: "" },
+    packSizePcs: { type: Number, default: 0, min: 0 },
+    consumptionUOM: { type: String, default: "" },
     attachments: [
       {
         fileName: String,
