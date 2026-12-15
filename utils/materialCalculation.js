@@ -38,7 +38,7 @@ const calculate = (item = {}) => {
     calculatedQty = width / INCHES_PER_METER * rollWidthInch * number(item.foldFactor || TUBING_FOLD_FACTOR) * thicknessMm * number(item.weightFactor || TUBING_WEIGHT_FACTOR) * qty;
     unit = "KG";
   } else if (profile === "niwar" || profile === "cord") {
-    const meters = width * qty;
+    const meters = profile === "cord" ? width / INCHES_PER_METER * qty : width * qty;
     if (normalized(purchaseUOMName).includes("kg") && rollLengthMtr) { calculatedQty = meters / rollLengthMtr * rollWeightKg; unit = "KG"; }
     else { calculatedQty = meters; unit = "MTR"; }
   }
