@@ -9,8 +9,8 @@ const resolveProfile = (item = {}) => {
   if (item.calculationProfile && item.calculationProfile !== "auto") return item.calculationProfile;
   const text = `${normalized(item.category || item.itemCategory)} ${normalized(item.itemName)}`;
   if (text.includes("tubing") || (text.includes("pvc") && (item.rollWidthInch || item.pvcRollSizeInch))) return "tubing";
-  if (text.includes("niwar")) return "niwar";
-  if (text.includes("cord") || text.includes("vayer") || text.includes("wire")) return "cord";
+  if (text.includes("niwar") || text.includes("nivar") || text.includes("webbing")) return "niwar";
+  if (text.includes("cord") || text.includes("vayer") || text.includes("wire") || text.includes("rope")) return "cord";
   if (text.includes("zip")) return "zipper";
   if (text.includes("slider")) return "slider";
   if (["fabric", "lining", "eva"].some((value) => text.includes(value))) return "fabric";
@@ -48,7 +48,7 @@ const calculate = (item = {}) => {
   let purchaseRequirement = finalQty;
   let purchaseUnit = purchaseUOMName || unit;
   if (profile === "zipper" && rollLengthMtr) { purchaseRequirement = Math.ceil(finalQty / rollLengthMtr); purchaseUnit = "ROLL"; }
-  if (profile === "slider" && packSizePcs && normalized(purchaseUnit).includes("packet")) { purchaseRequirement = Math.ceil(finalQty / packSizePcs); purchaseUnit = "PACKET"; }
+  if (profile === "slider" && packSizePcs && ["packet", "pkt"].some((name) => normalized(purchaseUnit).includes(name))) { purchaseRequirement = Math.ceil(finalQty / packSizePcs); purchaseUnit = "PKT"; }
   return { profile, calculatedQty, finalQty, unit, purchaseRequirement, purchaseUnit, isOverridden: hasOverride, overrideReason: item.consumptionOverrideReason || "" };
 };
 
