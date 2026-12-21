@@ -67,6 +67,20 @@ const recalculateModel = async (Model, label) => {
   console.log(`${label}: ${changed} ${APPLY ? "updated" : "would update"}`);
 };
 
+const recalculateFGs = async () => {
+  const records = await FG.find({ deleted: { $ne: true } });
+  let changed = 0;
+  for (const record of records) {
+    const rm = await enrichAndRate(record.rm || []);
+    const sfg = (record.sfg || []).map((item) => item.toObject ? item.toObject() : item);
+    const materialCost = [...rm, ...sfg].reduce((sum, item) => sum + number(item.rate), 0);
+    const totals = calculateTotals({ ...record.toObject(), orderQty: 1 }, materialCost);
+    if (APPLY) await FG.updateOne({ _id: record._id }, { $set: { rm, ...totals } });
+    changed += 1;
+  }
+  console.log(`FGs: ${changed} ${APPLY ? "updated" : "would update"}`);
+};
+
 (async () => {
   await mongoose.connect(process.env.MONGO_URI);
   const raws = await RawMaterial.find({ deleted: { $ne: true } });
@@ -74,5 +88,6 @@ const recalculateModel = async (Model, label) => {
   console.log(`Raw materials: ${raws.length} ${APPLY ? "profiled" : "would profile"}`);
   await recalculateModel(Sample, "Samples");
   await recalculateModel(BOM, "BOMs");
+  await recalculateFGs();
   await mongoose.disconnect();
 })().catch(async (error) => { console.error(error); await mongoose.disconnect().catch(() => {}); process.exit(1); });

@@ -1,6 +1,8 @@
 const FG = require("../models/FG");
+const RawMaterial = require("../models/RawMaterial");
 const { generateBulkFgSkuCodes } = require("../utils/codeGenerator");
 const { resolveUOM, resolveLocation } = require("../utils/resolve");
+const { calculate } = require("../utils/materialCalculation");
 
 const fs = require("fs");
 
@@ -8,6 +10,67 @@ const attachOverrideAudit = (rows = [], userId) => rows.map((row) => {
   const hasOverride = row.consumptionOverride !== "" && row.consumptionOverride !== null && row.consumptionOverride !== undefined;
   return hasOverride ? { ...row, consumptionOverrideBy: userId, consumptionOverrideAt: new Date() } : row;
 });
+
+const number = (value) => Number(value) || 0;
+const calculationFieldsFrom = (rm) => ({
+  calculationProfile: rm.calculationProfile || "auto",
+  rollWidthInch: number(rm.rollWidthInch || rm.panno || rm.pvcRollSizeInch),
+  rollLengthMtr: number(rm.rollLengthMtr || rm.pvcLengthMtr || rm.baseQty),
+  thicknessMm: number(rm.thicknessMm || rm.pvcRollWidthMm),
+  foldFactor: number(rm.foldFactor) || 0.5,
+  weightFactor: number(rm.weightFactor) || 0.00068,
+  rollWeightKg: number(rm.rollWeightKg),
+  quality: rm.quality || "",
+  packSizePcs: number(rm.packSizePcs || rm.pkgQty),
+  consumptionUOM: rm.consumptionUOM || "",
+  purchaseUOMName: rm.purchaseUOM?.unitName || "",
+});
+
+const calculateFgTotals = (fg, materialCost) => {
+  const overheadPercent = ["rejection", "QC", "machineMaintainance", "materialHandling", "packaging", "shipping", "companyOverHead", "indirectExpense"]
+    .reduce((sum, key) => sum + number(fg[key]), 0);
+  const overheadAmount = materialCost * overheadPercent / 100;
+  const fixedCost = ["thread", "stitching", "printing", "others"].reduce((sum, key) => sum + number(fg[key]), 0);
+  const unitRate = materialCost + overheadAmount + fixedCost;
+  return {
+    materialCost,
+    overheadAmount,
+    subtotalBeforeProfit: unitRate,
+    unitRate,
+    unitB2BRate: unitRate * (1 + number(fg.B2B) / 100),
+    unitD2CRate: unitRate * (1 + number(fg.D2C) / 100),
+    totalRate: unitRate,
+    totalB2BRate: unitRate * (1 + number(fg.B2B) / 100),
+    totalD2CRate: unitRate * (1 + number(fg.D2C) / 100),
+  };
+};
+
+const recalculateFgMaterials = async (fg, userId) => {
+  const rmRows = await Promise.all((fg.rm || []).map(async (row) => {
+    const rm = await RawMaterial.findById(row.rmid).populate("purchaseUOM").lean();
+    if (!rm) return row;
+    const item = {
+      ...row,
+      ...calculationFieldsFrom(rm),
+      category: row.category || rm.itemCategory,
+      itemName: rm.itemName,
+      itemRate: number(rm.rate),
+      baseQty: number(rm.baseQty) || 1,
+    };
+    const result = calculate(item);
+    const divisor = result.profile === "zipper"
+      ? number(item.rollLengthMtr) || 1
+      : result.profile === "slider"
+        ? number(item.packSizePcs) || 1
+        : number(item.baseQty) || 1;
+    item.rate = result.profile === "direct" ? number(row.rate) : result.finalQty / divisor * number(rm.rate);
+    return item;
+  }));
+  const auditedRm = attachOverrideAudit(rmRows, userId);
+  const auditedSfg = attachOverrideAudit(fg.sfg || [], userId);
+  const materialCost = [...auditedRm, ...auditedSfg].reduce((sum, row) => sum + number(row.rate), 0);
+  return { ...fg, rm: auditedRm, sfg: auditedSfg, ...calculateFgTotals(fg, materialCost) };
+};
 
 // start implementing populate location logic, in all controller
 
@@ -716,11 +779,13 @@ exports.addMultipleFGs = async (req, res) => {
       fgs.map(async (fg, index) => {
         const uom = await resolveUOM(fg.UOM);
         const loc = await resolveLocation(fg.location);
-
+        const recalculated = await recalculateFgMaterials(fg, req.user._id);
         return {
+          ...recalculated,
           ...fg,
-          rm: attachOverrideAudit(fg.rm, req.user._id),
-          sfg: attachOverrideAudit(fg.sfg, req.user._id),
+          rm: recalculated.rm,
+          sfg: recalculated.sfg,
+          ...calculateFgTotals(recalculated, recalculated.materialCost),
           // skuCode: skuCodes[index],
           createdBy: req.user._id,
           UOM: uom,
@@ -784,7 +849,7 @@ exports.addMultipleFGs = async (req, res) => {
 exports.updateFG = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const updates = await recalculateFgMaterials(req.body, req.user._id);
 
     const updated = await FG.findByIdAndUpdate(id, updates, {
       new: true,
@@ -872,8 +937,10 @@ exports.updateFGWithFiles = async (req, res) => {
     updateFields.UOM = resolvedUOM;
     updateFields.location = location;
     updateFields.createdBy = req.user._id;
-    updateFields.rm = attachOverrideAudit(updateFields.rm, req.user._id);
-    updateFields.sfg = attachOverrideAudit(updateFields.sfg, req.user._id);
+    const recalculated = await recalculateFgMaterials(updateFields, req.user._id);
+    updateFields.rm = recalculated.rm;
+    updateFields.sfg = recalculated.sfg;
+    Object.assign(updateFields, calculateFgTotals(recalculated, recalculated.materialCost));
     Object.assign(fg, updateFields);
     await fg.save();
 
