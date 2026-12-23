@@ -186,14 +186,25 @@ const syncItemDetailsWithIssuedSkus = (itemDetails = [], consumptionTable = []) 
       });
     }
 
+    const isAccessory = item.cuttingType === "Accessories";
     let nextStages = stages;
     if (!isIssued) {
       nextStages = stages.filter((stage) => stage.stage !== "Cutting");
+    } else if (isAccessory) {
+      nextStages = stages.filter(
+        (stage) => !["Cutting", "Printing", "Pasting"].includes(stage.stage)
+      );
     }
 
     return {
       ...item,
-      currentStatus: isIssued ? item.currentStatus : "Pending",
+      currentStatus: isIssued
+        ? isAccessory
+          ? "Completed"
+          : item.currentStatus
+        : "Pending",
+      isPrint: isAccessory ? false : item.isPrint,
+      isPasting: isAccessory ? false : item.isPasting,
       cuttingType: isIssued ? item.cuttingType : "",
       jobWorkType: isIssued ? item.jobWorkType : "",
       vendor: isIssued ? item.vendor : "",
@@ -1192,6 +1203,7 @@ exports.getInCutting = async (req, res) => {
       .map((mi) => {
         const filteredItems = mi.itemDetails.filter(
           (item) =>
+            item.cuttingType !== "Accessories" &&
             (item.stages?.some((s) =>
               ["Material Issue", "Cutting"].includes(s.stage)
             ) &&
@@ -1272,9 +1284,8 @@ exports.getInPrinting = async (req, res) => {
     const filteredMIs = mis
       .map((mi) => {
         const filteredItems = mi.itemDetails.filter((item) =>
-          item.stages?.some(
-            (s) => ["Printing"].includes(s.stage) || s.isPrint == "true"
-          )
+          item.cuttingType !== "Accessories" &&
+          item.stages?.some((s) => ["Printing"].includes(s.stage))
         );
 
         if (filteredItems.length === 0) return null;
