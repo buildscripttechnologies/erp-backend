@@ -60,6 +60,11 @@ router.delete(
   deleteStock
 );
 
-router.post("/transfer", auth, transferStock);
+router.post(
+  "/transfer",
+  auth,
+  checkPermission(["Stock"], "update"),
+  transferStock
+);
 
 module.exports = router;

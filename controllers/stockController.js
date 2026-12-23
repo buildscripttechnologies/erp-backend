@@ -838,6 +838,9 @@ const FG = require("../models/FG");
 const Barcode = require("../models/Barcode");
 const Stock = require("../models/Stock");
 const StockLedger = require("../models/StockLedger");
+const Location = require("../models/Location");
+const mongoose = require("mongoose");
+const Settings = require("../models/Settings");
 const dayjs = require("dayjs");
 const PO = require("../models/PO");
 
@@ -1082,6 +1085,10 @@ exports.createStockEntry = async (req, res) => {
     const batchNo = barcodes[0].batchNo;
 
     const grnNumber = await generateGRNNumber();
+    const warehouseLocation =
+      item.locationByWarehouse?.find(
+        (entry) => entry.warehouse === warehouse
+      )?.location || item.location?._id || null;
 
     console.log("Generated GRN Number:", grnNumber);
 
@@ -1098,6 +1105,7 @@ exports.createStockEntry = async (req, res) => {
       itemId,
       itemType,
       warehouse,
+      location: warehouseLocation,
       qty: Number(stockQty),
       movementType: "GRN",
       referenceId: poId || null,
@@ -1118,6 +1126,7 @@ exports.createStockEntry = async (req, res) => {
         itemId,
         itemType,
         warehouse,
+        location: warehouseLocation,
         qty: -Number(damagedQty),
         movementType: "DAMAGE",
         referenceId: grnLedger._id,
@@ -1376,11 +1385,15 @@ exports.getAllStocksMerged = async (req, res) => {
           issuedQty: {
             $sum: {
               $cond: [
-                { $in: ["$movementType", ["ISSUE", "SALE", "TRANSFER"]] },
+                { $in: ["$movementType", ["ISSUE", "SALE"]] },
                 "$qty",
                 0
               ]
             }
+          },
+
+          transferQty: {
+            $sum: { $cond: [{ $eq: ["$movementType", "TRANSFER"] }, "$qty", 0] }
           },
 
           adjustmentQty: {
@@ -1436,7 +1449,8 @@ exports.getAllStocksMerged = async (req, res) => {
       const availableQty =
         d.stockQty +
         (d.damagedQty || 0) +
-        realIssuedQty;
+        realIssuedQty +
+        (d.transferQty || 0);
 
       const grnTotalAmount = d.stockQty * rate;
       const damageAmount = Math.abs(d.damagedQty || 0) * rate;
@@ -1446,7 +1460,13 @@ exports.getAllStocksMerged = async (req, res) => {
       overallInventoryValue += inventoryTotalAmount;
 
       return {
+        itemId: d._id.itemId,
         type: "RM",
+        warehouse: d._id.warehouse,
+        sourceLocation:
+          d.item.locationByWarehouse?.find(
+            (entry) => entry.warehouse === d._id.warehouse
+          )?.location || d.item.location || null,
         skuCode: d.item.skuCode,
         itemName: d.item.itemName,
         description: d.item.description || "-",
@@ -1456,6 +1476,7 @@ exports.getAllStocksMerged = async (req, res) => {
         damagedQty: Math.abs(d.damagedQty || 0),
         issuedQty: Math.abs(realIssuedQty),
         adjustmentQty: d.adjustmentQty || 0,
+        transferQty: d.transferQty || 0,
         availableQty,
 
         rate,
@@ -1547,28 +1568,197 @@ exports.deleteStock = async (req, res) => {
 |--------------------------------------------------------------------------
 */
 exports.transferStock = async (req, res) => {
-  const { itemId, itemType, qty, fromWarehouse, toWarehouse } = req.body;
+  const {
+    itemId,
+    itemType = "RM",
+    qty,
+    fromWarehouse,
+    toWarehouse,
+    fromLocation,
+    toLocation,
+    reason = "",
+  } = req.body;
 
-  await StockLedger.create([
-    {
-      itemId,
-      itemType,
-      warehouse: fromWarehouse,
-      qty: -qty,
-      movementType: "TRANSFER",
-      createdBy: req.user._id,
-    },
-    {
-      itemId,
-      itemType,
-      warehouse: toWarehouse,
-      qty: qty,
-      movementType: "TRANSFER",
-      createdBy: req.user._id,
+  try {
+    const transferQty = Number(qty);
+    if (!mongoose.Types.ObjectId.isValid(itemId) || itemType !== "RM") {
+      return res.status(400).json({ message: "Invalid RM item" });
     }
-  ]);
+    if (!Number.isFinite(transferQty) || transferQty <= 0) {
+      return res.status(400).json({ message: "Transfer quantity must be greater than zero" });
+    }
+    if (!fromWarehouse || !toWarehouse || !fromLocation || !toLocation) {
+      return res.status(400).json({
+        message: "Source and destination warehouse/location are required",
+      });
+    }
+    if (
+      !mongoose.Types.ObjectId.isValid(fromLocation) ||
+      !mongoose.Types.ObjectId.isValid(toLocation)
+    ) {
+      return res.status(400).json({ message: "Invalid source or destination location" });
+    }
+    if (
+      fromWarehouse === toWarehouse &&
+      String(fromLocation) === String(toLocation)
+    ) {
+      return res.status(400).json({
+        message: "Source and destination cannot be the same",
+      });
+    }
+    if (!reason.trim()) {
+      return res.status(400).json({ message: "Transfer reason is required" });
+    }
 
-  res.json({ message: "Transfer completed" });
+    const isAdmin = req.user.userType?.toLowerCase() === "admin";
+    if (!isAdmin && req.user.warehouse !== fromWarehouse) {
+      return res.status(403).json({
+        message: "You can transfer stock only from your assigned warehouse",
+      });
+    }
+
+    const [item, sourceLocation, destinationLocation, settings] = await Promise.all([
+      RawMaterial.findById(itemId),
+      Location.findOne({ _id: fromLocation, isActive: true }),
+      Location.findOne({ _id: toLocation, isActive: true }),
+      Settings.findOne().select("companyDetails.warehouses"),
+    ]);
+    if (!item) return res.status(404).json({ message: "Raw material not found" });
+    if (!sourceLocation || !destinationLocation) {
+      return res.status(400).json({ message: "Invalid or inactive location" });
+    }
+    const warehouseNames =
+      settings?.companyDetails?.warehouses?.map((entry) => entry.name) || [];
+    if (
+      !warehouseNames.includes(fromWarehouse) ||
+      !warehouseNames.includes(toWarehouse)
+    ) {
+      return res.status(400).json({ message: "Invalid source or destination warehouse" });
+    }
+
+    const defaultSourceLocation =
+      item.locationByWarehouse?.find(
+        (entry) => entry.warehouse === fromWarehouse
+      )?.location || item.location || null;
+    const locationMatch = [{ location: sourceLocation._id }];
+    if (
+      defaultSourceLocation &&
+      String(defaultSourceLocation) === String(sourceLocation._id)
+    ) {
+      locationMatch.push({ location: null }, { location: { $exists: false } });
+    }
+
+    const [locationBalance, warehouseBalance] = await Promise.all([
+      StockLedger.aggregate([
+        {
+          $match: {
+            itemId: item._id,
+            itemType: "RM",
+            warehouse: fromWarehouse,
+            $or: locationMatch,
+          },
+        },
+        { $group: { _id: null, qty: { $sum: "$qty" } } },
+      ]),
+      StockLedger.aggregate([
+        {
+          $match: {
+            itemId: item._id,
+            itemType: "RM",
+            warehouse: fromWarehouse,
+          },
+        },
+        { $group: { _id: null, qty: { $sum: "$qty" } } },
+      ]),
+    ]);
+    const locationAvailableQty = Number(locationBalance[0]?.qty) || 0;
+    const warehouseAvailableQty = Number(warehouseBalance[0]?.qty) || 0;
+    const availableQty = Math.max(
+      0,
+      Math.min(locationAvailableQty, warehouseAvailableQty)
+    );
+    if (availableQty < transferQty) {
+      return res.status(400).json({
+        message: `Insufficient stock at ${sourceLocation.locationId}. Available: ${availableQty.toFixed(3)}, Required: ${transferQty.toFixed(3)}`,
+      });
+    }
+
+    const transferNo = `ST-${dayjs().format("YYYYMMDD-HHmmss")}-${Math.random()
+      .toString(36)
+      .slice(2, 6)
+      .toUpperCase()}`;
+    const common = {
+      itemId: item._id,
+      itemType: "RM",
+      movementType: "TRANSFER",
+      referenceModel: "STOCK-TRANSFER",
+      transferNo,
+      stockUOM: item.stockUOM,
+      rateAtThatTime: item.rate || 0,
+      createdBy: req.user._id,
+      remarks: reason.trim(),
+    };
+
+    try {
+      await StockLedger.insertMany([
+        {
+          ...common,
+          warehouse: fromWarehouse,
+          location: sourceLocation._id,
+          qty: -transferQty,
+          counterpartyWarehouse: toWarehouse,
+          counterpartyLocation: destinationLocation._id,
+        },
+        {
+          ...common,
+          warehouse: toWarehouse,
+          location: destinationLocation._id,
+          qty: transferQty,
+          counterpartyWarehouse: fromWarehouse,
+          counterpartyLocation: sourceLocation._id,
+        },
+      ]);
+    } catch (error) {
+      await StockLedger.deleteMany({ transferNo });
+      throw error;
+    }
+
+    const warehouseBalances = await StockLedger.aggregate([
+      { $match: { itemId: item._id, itemType: "RM" } },
+      { $group: { _id: "$warehouse", qty: { $sum: "$qty" } } },
+    ]);
+    item.stockByWarehouse = warehouseBalances.map((entry) => ({
+      warehouse: entry._id,
+      qty: entry.qty,
+    }));
+    item.stockQty = warehouseBalances.reduce(
+      (total, entry) => total + Number(entry.qty || 0),
+      0
+    );
+    if (
+      !item.locationByWarehouse?.some(
+        (entry) => entry.warehouse === toWarehouse
+      )
+    ) {
+      item.locationByWarehouse.push({
+        warehouse: toWarehouse,
+        location: destinationLocation._id,
+      });
+    }
+    await item.save();
+
+    return res.status(200).json({
+      message: "Stock transferred successfully",
+      data: {
+        transferNo,
+        availableBefore: availableQty,
+        availableAfter: availableQty - transferQty,
+      },
+    });
+  } catch (error) {
+    console.error("Stock transfer failed:", error);
+    return res.status(500).json({ message: "Stock transfer failed" });
+  }
 };
 
 /*

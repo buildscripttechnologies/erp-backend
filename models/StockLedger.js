@@ -22,6 +22,11 @@ const stockLedgerSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    location: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Location",
+      default: null,
+    },
 
     // Movement
     qty: {
@@ -50,6 +55,18 @@ const stockLedgerSchema = new mongoose.Schema(
 
     referenceModel: {
       type: String, // PO, MO, Invoice, Stock
+    },
+
+    transferNo: {
+      type: String,
+      index: true,
+    },
+
+    counterpartyWarehouse: String,
+    counterpartyLocation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Location",
+      default: null,
     },
 
     // Barcode support
