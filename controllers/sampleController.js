@@ -796,6 +796,18 @@ exports.getAllSamples = async (req, res) => {
 
     // Enrich productDetails with skuCode and itemName
     for (const sample of samples) {
+      if (sample.product?.pId) {
+        const finishedProduct = await FG.findById(sample.product.pId).select(
+          "skuCode itemName file"
+        );
+        if (finishedProduct) {
+          sample.product.skuCode = finishedProduct.skuCode;
+          sample.product.name =
+            sample.product.name || finishedProduct.itemName;
+          sample.product.file = finishedProduct.file || [];
+        }
+      }
+
       if (sample.productDetails?.length > 0) {
         for (const detail of sample.productDetails) {
           const { itemId, type } = detail;
